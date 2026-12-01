@@ -63,6 +63,23 @@ os .sh não são migrados). Faz backup de PostgreSQL para o Backblaze B2.
 - Erros dentro do loop são retornados (`error`), não `logger.Fatal`/`os.Exit`,
   para não matar os bancos seguintes nem deixar o lock para trás.
 
+- **Defaults fixos no `setup` interativo** (decidido por Rogerio, para agilizar a
+  instalação): bucket = nome do banco (só ajustado às regras do B2, ex.
+  `loja_centro` → `loja-centro`; mostrado, não perguntado); método físico sempre
+  `legacy_copy`; tabela de fotos sempre fora do diário; agendamento sempre
+  instalado. Diretório de dados: Enter usa o detectado (`SHOW data_directory`, ou
+  os locais padrão de instalação com `PG_VERSION`); vazio só desliga o físico se
+  nada foi encontrado. Pelo modo de flags ainda dá para mudar tudo isso.
+- **`config.padrao.json`** (no `.gitignore`; modelo em `config.padrao.exemplo.json`):
+  config que vai junto ao executável para o cliente, com
+  `b2_master_key_id`/`b2_master_application_key`. O build copia para
+  `dist/config.json`. O `setup` usa essa master sem perguntar, salva em
+  `master.env` e nunca a grava de volta no `config.json` (`SaveConfig` limpa).
+  No Windows o `master.env` fica em `%APPDATA%\b2-auto\` (`os.UserConfigDir`).
+- O `setup` confere logo após o login se a chave é mesmo master
+  (`RequireMaster`: sem restrição de bucket e com listBuckets/writeBuckets/
+  writeKeys); chave de cliente usada como master dava 401 sem mensagem.
+
 ## Comandos
 `setup` (wizard interativo sem flags — pergunta a conexão uma vez e depois
 quantos bancos; ou flags: `--banco CLIENTE:BANCO[:BUCKET]` repetido, ou o atalho

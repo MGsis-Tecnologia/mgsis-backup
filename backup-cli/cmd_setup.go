@@ -109,7 +109,7 @@ func runSetup(args []string) int {
 	fs.Var(&bancos, "banco", "Banco a fazer backup, no formato CLIENTE:BANCO ou CLIENTE:BANCO:BUCKET. Repita para cada banco do servidor (ex: --banco 001234:loja1 --banco 005678:loja2)")
 	clientID := fs.String("client-id", "", "Atalho para um único banco: identificador do cliente, ex: 001234 (use junto com --pg-database)")
 	pgDatabase := fs.String("pg-database", "", "Atalho para um único banco: nome do banco PostgreSQL")
-	bucketName := fs.String("bucket-name", "", "Atalho para um único banco: nome do bucket B2 (padrão: mgsis-backup-<client-id>)")
+	bucketName := fs.String("bucket-name", "", "Atalho para um único banco: nome do bucket B2 (padrão: o nome do banco)")
 	pgUser := fs.String("pg-user", "postgres", "Usuário PostgreSQL (o mesmo para todos os bancos)")
 	pgHost := fs.String("pg-host", "localhost", "Host PostgreSQL")
 	pgPort := fs.String("pg-port", "5432", "Porta PostgreSQL")
@@ -153,6 +153,20 @@ func runSetup(args []string) int {
 	}
 
 	mKeyID, mAppKey := *masterKeyID, *masterAppKey
+	if mKeyID == "" || mAppKey == "" {
+		// Chave master vinda no config.json padrão, se houver.
+		cp := *configPath
+		if cp == "" {
+			cp = defaultConfigPath()
+		}
+		if c, ok := LoadConfigLenient(cp); ok && c.MasterKeyID != "" && c.MasterAppKey != "" {
+			mKeyID, mAppKey = c.MasterKeyID, c.MasterAppKey
+			fmt.Println("Usando a chave master do B2 que veio em", cp+".")
+			if saveErr := saveMasterEnv(envPath, mKeyID, mAppKey); saveErr != nil {
+				fmt.Fprintln(os.Stderr, "Aviso: não consegui salvar a chave master para reuso futuro:", saveErr)
+			}
+		}
+	}
 	if mKeyID == "" || mAppKey == "" {
 		// Not given on the command line — fall back to the saved file,
 		// exactly like setup_b2_bucket.sh did, so repeat installs on
@@ -303,26 +317,25 @@ func readSetupParamsInteractive() setupParams {
 			prev.PGDatabase = ""
 		}
 
-		if prev.B2KeyID != "" && prev.B2AppKey != "" && prev.B2Bucket != "" && !usedBucket[prev.B2Bucket] {
-			fmt.Printf("B2 já configurado para este banco no config.json (bucket %s, chave %s).\n", prev.B2Bucket, maskSecret(prev.B2KeyID))
-			if confirmYesNo("Usar essa configuração B2 (só vou testar o acesso)?", true) {
-				sb.usePreset = true
-				sb.bucketName = prev.B2Bucket
-				sb.presetKeyID = prev.B2KeyID
-				sb.presetAppKey = prev.B2AppKey
-			}
+		// O bucket tem sempre o nome do banco (não é perguntado).
+		sb.bucketName = bucketNameForDatabase(sb.pgDatabase)
+		fmt.Printf("Bucket B2: %s (mesmo nome do banco)\n", sb.bucketName)
+		if usedBucket[sb.bucketName] {
+			fmt.Println("  (esse bucket já é de outro banco; informe outro nome de banco)")
+			i--
+			continue
 		}
-		if !sb.usePreset {
-			defBucket := prev.B2Bucket
-			if defBucket == "" || usedBucket[defBucket] {
-				defBucket = "mgsis-backup-" + sanitizeBucketPart(sb.clientID)
-			}
-			for {
-				sb.bucketName = ask("Nome do bucket B2", defBucket)
-				if !usedBucket[sb.bucketName] {
-					break
+
+		if prev.B2KeyID != "" && prev.B2AppKey != "" && prev.B2Bucket != "" {
+			if prev.B2Bucket == sb.bucketName {
+				fmt.Printf("B2 já configurado para este banco no config.json (chave %s).\n", maskSecret(prev.B2KeyID))
+				if confirmYesNo("Usar essa configuração B2 (só vou testar o acesso)?", true) {
+					sb.usePreset = true
+					sb.presetKeyID = prev.B2KeyID
+					sb.presetAppKey = prev.B2AppKey
 				}
-				fmt.Println("  (esse bucket já é de outro banco; cada banco precisa do seu)")
+			} else {
+				fmt.Printf("  (a chave B2 do config.json é do bucket %s, não de %s; vou criar uma nova com a chave master)\n", prev.B2Bucket, sb.bucketName)
 			}
 		}
 
@@ -342,7 +355,16 @@ func readSetupParamsInteractive() setupParams {
 		}
 	}
 	p.masterEnvPath = defaultMasterEnvPath()
-	if needMaster {
+	if needMaster && existing.MasterKeyID != "" && existing.MasterAppKey != "" {
+		// Veio no config.json padrão preparado antes da visita ao cliente.
+		fmt.Printf("Usando a chave master do B2 que veio no config.json (keyID %s).\n", maskSecret(existing.MasterKeyID))
+		p.masterKeyID = existing.MasterKeyID
+		p.masterAppKey = existing.MasterAppKey
+		if err := saveMasterEnv(p.masterEnvPath, p.masterKeyID, p.masterAppKey); err != nil {
+			fmt.Println("  Aviso: não consegui salvar para reuso futuro:", err)
+		}
+		fmt.Println()
+	} else if needMaster {
 		savedKeyID, savedAppKey, ok := loadMasterEnv(p.masterEnvPath)
 		if ok {
 			fmt.Printf("Há uma chave master do B2 salva neste servidor (%s, keyID %s).\n", p.masterEnvPath, maskSecret(savedKeyID))
@@ -366,17 +388,9 @@ func readSetupParamsInteractive() setupParams {
 	}
 
 	fmt.Println("-- Backup físico (cópia do diretório de dados do PostgreSQL; cobre todos os bancos do servidor) --")
-	defMethod := existing.physicalMethod()
-	for {
-		p.physicalMethod = ask("Método do backup físico (legacy_copy / pg_basebackup)", defMethod)
-		if p.physicalMethod == physicalLegacyCopy || p.physicalMethod == physicalPgBasebackup {
-			break
-		}
-		fmt.Println("  (digite legacy_copy ou pg_basebackup)")
-	}
-	if p.physicalMethod == physicalPgBasebackup {
-		fmt.Println("  pg_basebackup exige usuário com permissão REPLICATION e entrada de replicação no pg_hba.conf.")
-	}
+	// Método fixo: legacy_copy (cópia do diretório de dados).
+	p.physicalMethod = physicalLegacyCopy
+	fmt.Println("Método do backup físico:", physicalLegacyCopy)
 	defDataDir := existing.PhysicalSourceDir
 	if defDataDir == "" {
 		probe := existing
@@ -384,13 +398,18 @@ func readSetupParamsInteractive() setupParams {
 		if dir := detectDataDirectory(probe, p.bancos[0].pgDatabase); dir != "" {
 			fmt.Println("  Diretório de dados detectado no PostgreSQL:", dir)
 			defDataDir = dir
+		} else if dir := guessDataDirectory(); dir != "" {
+			fmt.Println("  Diretório de dados encontrado no disco:", dir)
+			defDataDir = dir
 		}
 	}
-	label := "Diretório de dados do PostgreSQL (vazio = não configurar o backup físico)"
-	if p.physicalMethod == physicalPgBasebackup {
-		label = "Diretório de dados do PostgreSQL (não é usado pelo pg_basebackup; só fica anotado caso volte para legacy_copy)"
+	if defDataDir != "" {
+		// Enter vazio usa o diretório encontrado.
+		p.physicalSourceDir = ask("Diretório de dados do PostgreSQL (Enter usa o encontrado)", defDataDir)
+	} else {
+		fmt.Println("  Não encontrei o diretório de dados automaticamente.")
+		p.physicalSourceDir = ask("Diretório de dados do PostgreSQL (vazio = sem backup físico)", "")
 	}
-	p.physicalSourceDir = ask(label, defDataDir)
 	if len(p.bancos) > 1 {
 		defPhys := existing.PhysicalClientID
 		if !usedClient[defPhys] {
@@ -407,8 +426,11 @@ func readSetupParamsInteractive() setupParams {
 	fmt.Println()
 
 	p.workDir = ask("Diretório de trabalho (dumps/logs locais)", existing.WorkDir)
-	p.excludeFotos = confirmYesNo("Excluir a tabela de fotos do backup diário (ela tem perfil próprio)?", existing.ExcludeFotos)
-	p.noSchedule = !confirmYesNo("Instalar o agendamento automático agora (cron / Tarefa Agendada)?", true)
+	// Fixos: fotos fora do diário (têm perfil próprio) e agendamento sempre instalado.
+	p.excludeFotos = true
+	p.noSchedule = false
+	fmt.Println("Tabela de fotos excluída do backup diário (tem perfil próprio).")
+	fmt.Println("O agendamento automático (cron / Tarefa Agendada) será instalado.")
 
 	fmt.Println()
 	return p
@@ -431,7 +453,7 @@ func provisionClient(p setupParams) int {
 	}
 	for i := range p.bancos {
 		if p.bancos[i].bucketName == "" {
-			p.bancos[i].bucketName = "mgsis-backup-" + sanitizeBucketPart(p.bancos[i].clientID)
+			p.bancos[i].bucketName = bucketNameForDatabase(p.bancos[i].pgDatabase)
 		}
 	}
 
@@ -496,6 +518,11 @@ func provisionClient(p setupParams) int {
 				master = b2.New(p.masterKeyID, p.masterAppKey)
 				if err := master.Authorize(); err != nil {
 					fmt.Fprintln(os.Stderr, "Erro ao autenticar no B2:", err)
+					return 1
+				}
+				if err := master.RequireMaster(); err != nil {
+					fmt.Fprintln(os.Stderr, "Erro:", err)
+					fmt.Fprintln(os.Stderr, "Nada foi salvo. Se a chave master salva estiver errada, corrija ~/.config/b2-auto/master.env ou digite outra no setup.")
 					return 1
 				}
 			}
@@ -625,6 +652,41 @@ func defaultLifecycleRules() []b2.LifecycleRule {
 		{FileNamePrefix: "backups/fisico/", DaysFromUploadingToHiding: &days14, DaysFromHidingToDeleting: &day1},
 		{FileNamePrefix: "backups/verificacao/", DaysFromUploadingToHiding: &days14, DaysFromHidingToDeleting: &day1},
 	}
+}
+
+// bucketNameForDatabase: o bucket tem o nome do banco, só ajustado para as
+// regras do B2 (minúsculas, letras, números e hífen).
+func bucketNameForDatabase(pgDatabase string) string {
+	return sanitizeBucketPart(pgDatabase)
+}
+
+// guessDataDirectory procura o diretório de dados nos locais padrão de
+// instalação quando o PostgreSQL não respondeu ao SHOW data_directory.
+// Pega a versão mais nova que tenha o arquivo PG_VERSION.
+func guessDataDirectory() string {
+	patterns := []string{
+		"/var/lib/postgresql/*/main",
+		"/var/lib/pgsql/*/data",
+		"/var/lib/pgsql/data",
+		"/usr/local/pgsql/data",
+		`C:\Program Files\PostgreSQL\*\data`,
+		`C:\Program Files (x86)\PostgreSQL\*\data`,
+	}
+	best, bestVer := "", -1
+	for _, pat := range patterns {
+		matches, _ := filepath.Glob(pat)
+		for _, dir := range matches {
+			raw, err := os.ReadFile(filepath.Join(dir, "PG_VERSION"))
+			if err != nil {
+				continue
+			}
+			ver, _ := strconv.Atoi(strings.SplitN(strings.TrimSpace(string(raw)), ".", 2)[0])
+			if ver > bestVer {
+				best, bestVer = dir, ver
+			}
+		}
+	}
+	return best
 }
 
 func sanitizeBucketPart(s string) string {

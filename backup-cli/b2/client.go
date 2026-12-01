@@ -39,6 +39,9 @@ type Client struct {
 	downloadURL   string
 	authorizedAt  time.Time
 	keyID, appKey string
+
+	capabilities     []string
+	restrictedBucket string // nome (ou id) do bucket ao qual a chave está presa; "" = conta toda
 }
 
 func New(keyID, applicationKey string) *Client {
@@ -149,6 +152,41 @@ func (c *Client) Authorize() error {
 	c.apiURL = apiURL
 	c.downloadURL = ar.resolvedDownloadURL()
 	c.authorizedAt = time.Now()
+	c.capabilities = ar.Allowed.Capabilities
+	c.restrictedBucket = ""
+	if ar.Allowed.BucketName != nil && *ar.Allowed.BucketName != "" {
+		c.restrictedBucket = *ar.Allowed.BucketName
+	} else if ar.Allowed.BucketID != nil && *ar.Allowed.BucketID != "" {
+		c.restrictedBucket = *ar.Allowed.BucketID
+	}
+	return nil
+}
+
+// RequireMaster confirma, logo após o Authorize, que a chave serve para
+// provisionar clientes. Sem isso, uma chave restrita (de um cliente) passa
+// no login e só falha depois, com um 401 "unauthorized" sem mensagem no
+// b2_list_buckets.
+func (c *Client) RequireMaster() error {
+	if c.restrictedBucket != "" {
+		return fmt.Errorf("a chave %s está restrita ao bucket %s — é uma chave de cliente, não a chave master da conta. "+
+			"Use a master key (ou uma chave com acesso a todos os buckets) em backblaze.com > Application Keys",
+			c.keyID, c.restrictedBucket)
+	}
+	have := map[string]bool{}
+	for _, name := range c.capabilities {
+		have[name] = true
+	}
+	var missing []string
+	for _, name := range []string{"listBuckets", "writeBuckets", "writeKeys"} {
+		if !have[name] {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("a chave %s não tem as permissões %v (tem: %v). "+
+			"Use a master key ou crie uma chave com listBuckets, writeBuckets, listKeys e writeKeys",
+			c.keyID, missing, c.capabilities)
+	}
 	return nil
 }
 

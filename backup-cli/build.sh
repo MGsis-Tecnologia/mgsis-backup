@@ -7,4 +7,6 @@ mkdir -p dist
 GOOS=linux   GOARCH=amd64 go build -o dist/mgsis-backup-linux-amd64 .
 GOOS=linux   GOARCH=386   go build -o dist/mgsis-backup-linux-386 .
 GOOS=windows GOARCH=amd64 go build -o dist/mgsis-backup-windows-amd64.exe .
+# config.json padrão (com a chave master) vai junto para levar ao cliente
+if [ -f config.padrao.json ]; then cp config.padrao.json dist/config.json; fi
 ls -la dist

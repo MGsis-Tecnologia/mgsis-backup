@@ -1,0 +1,8 @@
+{
+  "pg_user": "postgres",
+  "pg_host": "localhost",
+  "pg_port": "5432",
+  "pg_password": "",
+  "b2_master_key_id": "",
+  "b2_master_application_key": ""
+}

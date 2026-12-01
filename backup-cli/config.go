@@ -73,6 +73,12 @@ type Config struct {
 	PhysicalClientID  string `json:"physical_client_id,omitempty"`
 
 	Databases []DatabaseEntry `json:"bancos,omitempty"`
+
+	// Chave master do B2 no config.json padrão (config.padrao.json), para a
+	// instalação no cliente não pedir. Só o setup lê; ele a guarda em
+	// master.env e SaveConfig nunca a grava de volta no config.json.
+	MasterKeyID  string `json:"b2_master_key_id,omitempty"`
+	MasterAppKey string `json:"b2_master_application_key,omitempty"`
 }
 
 const (
@@ -122,7 +128,7 @@ func DefaultConfig() Config {
 		PGHost:            "localhost",
 		PGPort:            "5432",
 		B2Prefix:          "backups",
-		WorkDir:           "/dados/backup",
+		WorkDir:           defaultWorkDir(), // /dados/backup no Linux, pasta do .exe no Windows
 		RetentionDumpDays: 7,
 		RetentionZipDays:  30,
 		ExcludeFotos:      true,
@@ -256,6 +262,7 @@ func (c Config) Validate() error {
 
 func SaveConfig(path string, cfg Config) error {
 	cfg.normalize()
+	cfg.MasterKeyID, cfg.MasterAppKey = "", ""
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
