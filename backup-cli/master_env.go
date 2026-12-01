@@ -55,6 +55,19 @@ func loadMasterEnv(path string) (keyID, appKey string, ok bool) {
 	return keyID, appKey, keyID != "" && appKey != ""
 }
 
+// removeMasterEnv apaga o master.env, se existir. Usado quando a master veio
+// no config.json padrão: ela não deve ficar no servidor do cliente.
+func removeMasterEnv(path string) (bool, error) {
+	err := os.Remove(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // saveMasterEnv writes the master credentials to disk so the next
 // install on this machine (or the next client provisioned from it)
 // never needs them typed in again. Directory 0700, file 0600 — same

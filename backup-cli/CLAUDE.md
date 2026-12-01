@@ -73,9 +73,12 @@ os .sh não são migrados). Faz backup de PostgreSQL para o Backblaze B2.
 - **`config.padrao.json`** (no `.gitignore`; modelo em `config.padrao.exemplo.json`):
   config que vai junto ao executável para o cliente, com
   `b2_master_key_id`/`b2_master_application_key`. O build copia para
-  `dist/config.json`. O `setup` usa essa master sem perguntar, salva em
-  `master.env` e nunca a grava de volta no `config.json` (`SaveConfig` limpa).
-  No Windows o `master.env` fica em `%APPDATA%\b2-auto\` (`os.UserConfigDir`).
+  `dist/config.json`. O `setup` usa essa master sem perguntar e ela **não fica
+  no cliente** (decidido por Rogerio): não é gravada em `master.env`,
+  `SaveConfig` a tira do `config.json` e, ao terminar com sucesso, o setup
+  apaga um `master.env` que tenha sobrado. Só a master digitada ou já salva
+  segue o fluxo antigo de `master.env`. No Windows o `master.env` fica em
+  `%APPDATA%\b2-auto\` (`os.UserConfigDir`).
 - O `setup` confere logo após o login se a chave é mesmo master
   (`RequireMaster`: sem restrição de bucket e com listBuckets/writeBuckets/
   writeKeys); chave de cliente usada como master dava 401 sem mensagem.

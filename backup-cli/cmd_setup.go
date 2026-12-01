@@ -49,10 +49,14 @@ type setupParams struct {
 	masterKeyID   string
 	masterAppKey  string
 	masterEnvPath string
-	workDir       string
-	configPath    string
-	excludeFotos  bool
-	noSchedule    bool
+	// masterFromConfig: a master veio no config.json padrão. Nesse caso ela
+	// não fica no cliente: o setup não grava master.env e, ao terminar,
+	// apaga um master.env que tenha sobrado de instalações anteriores.
+	masterFromConfig bool
+	workDir          string
+	configPath       string
+	excludeFotos     bool
+	noSchedule       bool
 
 	// Physical backup (fisico profile); empty source dir with legacy_copy
 	// simply leaves fisico unconfigured — the other profiles don't need it.
@@ -153,18 +157,18 @@ func runSetup(args []string) int {
 	}
 
 	mKeyID, mAppKey := *masterKeyID, *masterAppKey
+	masterFromConfig := false
 	if mKeyID == "" || mAppKey == "" {
-		// Chave master vinda no config.json padrão, se houver.
+		// Chave master vinda no config.json padrão, se houver. Não é salva
+		// no servidor do cliente (nem em master.env).
 		cp := *configPath
 		if cp == "" {
 			cp = defaultConfigPath()
 		}
 		if c, ok := LoadConfigLenient(cp); ok && c.MasterKeyID != "" && c.MasterAppKey != "" {
 			mKeyID, mAppKey = c.MasterKeyID, c.MasterAppKey
+			masterFromConfig = true
 			fmt.Println("Usando a chave master do B2 que veio em", cp+".")
-			if saveErr := saveMasterEnv(envPath, mKeyID, mAppKey); saveErr != nil {
-				fmt.Fprintln(os.Stderr, "Aviso: não consegui salvar a chave master para reuso futuro:", saveErr)
-			}
 		}
 	}
 	if mKeyID == "" || mAppKey == "" {
@@ -179,23 +183,26 @@ func runSetup(args []string) int {
 		}
 		mKeyID, mAppKey = savedKeyID, savedAppKey
 		fmt.Println("Usando credenciais master salvas em", envPath+".")
-	} else if saveErr := saveMasterEnv(envPath, mKeyID, mAppKey); saveErr != nil {
-		fmt.Fprintln(os.Stderr, "Aviso: não consegui salvar a chave master para reuso futuro:", saveErr)
+	} else if !masterFromConfig {
+		if saveErr := saveMasterEnv(envPath, mKeyID, mAppKey); saveErr != nil {
+			fmt.Fprintln(os.Stderr, "Aviso: não consegui salvar a chave master para reuso futuro:", saveErr)
+		}
 	}
 
 	return provisionClient(setupParams{
-		bancos:        bancos,
-		pgUser:        *pgUser,
-		pgHost:        *pgHost,
-		pgPort:        *pgPort,
-		pgPassword:    *pgPassword,
-		masterKeyID:   mKeyID,
-		masterAppKey:  mAppKey,
-		masterEnvPath: envPath,
-		workDir:       *workDir,
-		configPath:    *configPath,
-		excludeFotos:  *excludeFotos,
-		noSchedule:    *noSchedule,
+		masterFromConfig: masterFromConfig,
+		bancos:           bancos,
+		pgUser:           *pgUser,
+		pgHost:           *pgHost,
+		pgPort:           *pgPort,
+		pgPassword:       *pgPassword,
+		masterKeyID:      mKeyID,
+		masterAppKey:     mAppKey,
+		masterEnvPath:    envPath,
+		workDir:          *workDir,
+		configPath:       *configPath,
+		excludeFotos:     *excludeFotos,
+		noSchedule:       *noSchedule,
 
 		physicalMethod:    *physicalMethod,
 		physicalSourceDir: *physicalSourceDir,
@@ -355,14 +362,13 @@ func readSetupParamsInteractive() setupParams {
 		}
 	}
 	p.masterEnvPath = defaultMasterEnvPath()
-	if needMaster && existing.MasterKeyID != "" && existing.MasterAppKey != "" {
+	p.masterFromConfig = existing.MasterKeyID != "" && existing.MasterAppKey != ""
+	if needMaster && p.masterFromConfig {
 		// Veio no config.json padrão preparado antes da visita ao cliente.
+		// Só é usada aqui: não fica gravada no servidor do cliente.
 		fmt.Printf("Usando a chave master do B2 que veio no config.json (keyID %s).\n", maskSecret(existing.MasterKeyID))
 		p.masterKeyID = existing.MasterKeyID
 		p.masterAppKey = existing.MasterAppKey
-		if err := saveMasterEnv(p.masterEnvPath, p.masterKeyID, p.masterAppKey); err != nil {
-			fmt.Println("  Aviso: não consegui salvar para reuso futuro:", err)
-		}
 		fmt.Println()
 	} else if needMaster {
 		savedKeyID, savedAppKey, ok := loadMasterEnv(p.masterEnvPath)
@@ -548,6 +554,14 @@ func provisionClient(p setupParams) int {
 		return 1
 	}
 	fmt.Printf("Configuração salva em: %s (%d banco(s))\n", cp, len(cfg.Databases))
+	if p.masterFromConfig {
+		fmt.Println("Chave master removida do config.json; ficam só as chaves restritas de cada bucket.")
+		if removed, err := removeMasterEnv(p.masterEnvPath); err != nil {
+			fmt.Fprintln(os.Stderr, "Aviso: não consegui apagar a chave master antiga em", p.masterEnvPath+":", err)
+		} else if removed {
+			fmt.Println("Chave master antiga apagada deste servidor:", p.masterEnvPath)
+		}
+	}
 
 	if err := os.MkdirAll(cfg.WorkDir, 0700); err != nil {
 		fmt.Fprintln(os.Stderr, "Aviso: não consegui criar o diretório de trabalho", cfg.WorkDir, ":", err)
