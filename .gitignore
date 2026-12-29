@@ -6,4 +6,7 @@ dist/
 *.log
 .DS_Store
 *.tsbuildinfo
-server/data/
+server/data/*
+# Pausas da limpeza do B2: guardam as regras originais dos buckets e precisam
+# acompanhar o portal quando ele muda de máquina (não têm senha nem chave).
+!server/data/lifecycle-pauses.json

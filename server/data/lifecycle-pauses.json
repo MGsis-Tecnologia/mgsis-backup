@@ -1,0 +1,80 @@
+{
+  "c34cce044af82e44ae0f0e10": {
+    "bucketId": "c34cce044af82e44ae0f0e10",
+    "bucketName": "80024741",
+    "reason": "Férias (empresa fechada)",
+    "expectedReturn": null,
+    "pausedAt": "2026-12-29T13:00:00.000Z",
+    "originalRules": [
+      {
+        "daysFromHidingToDeleting": 1,
+        "daysFromStartingToCancelingUnfinishedLargeFiles": null,
+        "daysFromUploadingToHiding": 7,
+        "fileNamePrefix": "backups/diario/"
+      },
+      {
+        "daysFromHidingToDeleting": 1,
+        "daysFromStartingToCancelingUnfinishedLargeFiles": null,
+        "daysFromUploadingToHiding": 14,
+        "fileNamePrefix": "backups/fisico/"
+      },
+      {
+        "daysFromHidingToDeleting": 1,
+        "daysFromStartingToCancelingUnfinishedLargeFiles": null,
+        "daysFromUploadingToHiding": 14,
+        "fileNamePrefix": "backups/fotos/"
+      },
+      {
+        "daysFromHidingToDeleting": 1,
+        "daysFromStartingToCancelingUnfinishedLargeFiles": null,
+        "daysFromUploadingToHiding": 14,
+        "fileNamePrefix": "backups/logs/"
+      },
+      {
+        "daysFromHidingToDeleting": 1,
+        "daysFromStartingToCancelingUnfinishedLargeFiles": null,
+        "daysFromUploadingToHiding": 90,
+        "fileNamePrefix": "backups/verificacao/"
+      }
+    ]
+  },
+  "e3fc5ef45ae8ce94ae0f0e10": {
+    "bucketId": "e3fc5ef45ae8ce94ae0f0e10",
+    "bucketName": "80154490",
+    "reason": "Férias (empresa fechada)",
+    "expectedReturn": "2027-01-04",
+    "pausedAt": "2026-12-29T13:30:00.000Z",
+    "originalRules": [
+      {
+        "daysFromHidingToDeleting": 1,
+        "daysFromStartingToCancelingUnfinishedLargeFiles": null,
+        "daysFromUploadingToHiding": 7,
+        "fileNamePrefix": "backups/diario/"
+      },
+      {
+        "daysFromHidingToDeleting": 1,
+        "daysFromStartingToCancelingUnfinishedLargeFiles": null,
+        "daysFromUploadingToHiding": 14,
+        "fileNamePrefix": "backups/fisico/"
+      },
+      {
+        "daysFromHidingToDeleting": 1,
+        "daysFromStartingToCancelingUnfinishedLargeFiles": null,
+        "daysFromUploadingToHiding": 14,
+        "fileNamePrefix": "backups/fotos/"
+      },
+      {
+        "daysFromHidingToDeleting": 1,
+        "daysFromStartingToCancelingUnfinishedLargeFiles": null,
+        "daysFromUploadingToHiding": 14,
+        "fileNamePrefix": "backups/logs/"
+      },
+      {
+        "daysFromHidingToDeleting": 1,
+        "daysFromStartingToCancelingUnfinishedLargeFiles": null,
+        "daysFromUploadingToHiding": 90,
+        "fileNamePrefix": "backups/verificacao/"
+      }
+    ]
+  }
+}
