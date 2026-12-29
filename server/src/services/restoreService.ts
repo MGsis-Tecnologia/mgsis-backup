@@ -177,6 +177,24 @@ async function runRestore(job: RestoreJob, target: PgTarget): Promise<void> {
     },
   });
 
+  const source = Readable.fromWeb(response.body as never);
+
+  // If psql dies mid-restore (bad login, dropped connection...), writing to its stdin
+  // fails with EPIPE. Unhandled, that error kills the whole API; instead stop the
+  // download and let the psql exit code/stderr explain what happened.
+  let stdinError: Error | null = null;
+  psql.stdin.on("error", (err) => {
+    if (stdinError) return;
+    stdinError = err;
+    source.destroy(new Error("psql encerrou antes de receber todo o dump"));
+  });
+
+  const psqlDiedEarly = async () => {
+    const exitCode = await psqlExit.catch(() => 1);
+    const detail = stderrTail.trim().split(/\r?\n/).slice(-3).join(" | ");
+    return new Error(`psql terminou com código ${exitCode} antes do fim do dump${detail ? `: ${detail}` : ""}`);
+  };
+
   let sqlEntryFound = false;
   const parser = new tar.Parser();
   parser.on("entry", (entry) => {
@@ -195,12 +213,14 @@ async function runRestore(job: RestoreJob, target: PgTarget): Promise<void> {
   });
 
   try {
-    await pipeline(Readable.fromWeb(response.body as never), counter, createGunzip(), parser);
+    await pipeline(source, counter, createGunzip(), parser);
   } catch (err) {
     psql.stdin.destroy();
+    if (stdinError) throw await psqlDiedEarly();
     psql.kill();
     throw err;
   }
+  if (stdinError) throw await psqlDiedEarly();
 
   if (!sqlEntryFound) {
     psql.stdin.end();
