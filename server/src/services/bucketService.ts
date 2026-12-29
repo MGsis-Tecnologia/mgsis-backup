@@ -1,8 +1,15 @@
 import { getAuthorizedB2 } from "./b2Client.js";
 import { getWsClients, type Country } from "./mgsisClients.js";
 import { config } from "../config.js";
+import { readPauses } from "./lifecycleService.js";
 
-export type BucketStatus = "ok" | "warning" | "critical" | "empty" | "missing";
+export type BucketStatus = "ok" | "warning" | "critical" | "empty" | "missing" | "paused";
+
+export interface PauseSummary {
+  pausedAt: string;
+  reason: string;
+  expectedReturn: string | null;
+}
 export type VerificationStatus = "ok" | "falha" | null;
 
 export interface VerificationInfo {
@@ -24,6 +31,8 @@ export interface BucketSummary {
   clientName: string | null;
   country: Country | null;
   verification: VerificationInfo;
+  /** Limpeza do B2 pausada pelo portal (férias etc.): o bucket não conta como atrasado. */
+  pause: PauseSummary | null;
 }
 
 const NO_VERIFICATION: VerificationInfo = { status: null, checkedAt: null, detail: null, fileName: null };
@@ -53,6 +62,10 @@ interface B2FileRecord {
 }
 
 const cache = new Map<string, CacheEntry>();
+
+export function invalidateBucketFiles(bucketId: string): void {
+  cache.delete(bucketId);
+}
 const bucketNameCache = new Map<string, string>();
 
 async function resolveBucketName(bucketId: string): Promise<string> {
@@ -229,6 +242,7 @@ function summarize(bucketId: string, bucketName: string, bucketType: string, fil
     clientName: null,
     country: null,
     verification: NO_VERIFICATION,
+    pause: null,
   };
 }
 
@@ -260,6 +274,7 @@ export async function listBucketsWithStats(forceRefresh = false): Promise<Bucket
     clients.filter((c) => c.bucketName).map((c) => [c.bucketName as string, c]),
   );
   const existingBucketNames = new Set(buckets.map((b) => b.bucketName.trim()));
+  const pauses = await readPauses();
 
   const summaries = await Promise.all(
     buckets.map(async (bucket) => {
@@ -269,6 +284,11 @@ export async function listBucketsWithStats(forceRefresh = false): Promise<Bucket
       summary.clientName = client?.nome || null;
       summary.country = client?.country ?? null;
       summary.verification = await computeVerification(bucket.bucketName, files);
+      const pause = pauses[bucket.bucketId];
+      if (pause) {
+        summary.pause = { pausedAt: pause.pausedAt, reason: pause.reason, expectedReturn: pause.expectedReturn };
+        summary.status = "paused";
+      }
       return summary;
     }),
   );
@@ -288,6 +308,7 @@ export async function listBucketsWithStats(forceRefresh = false): Promise<Bucket
       clientName: c.nome || null,
       country: c.country,
       verification: NO_VERIFICATION,
+      pause: null,
     }));
 
   return { buckets: [...summaries, ...missing].sort(sortByBucketName), clientsError };

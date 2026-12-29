@@ -1,4 +1,10 @@
-export type BucketStatus = "ok" | "warning" | "critical" | "empty" | "missing";
+export type BucketStatus = "ok" | "warning" | "critical" | "empty" | "missing" | "paused";
+
+export interface PauseSummary {
+  pausedAt: string;
+  reason: string;
+  expectedReturn: string | null;
+}
 export type VerificationStatus = "ok" | "falha" | null;
 
 export interface VerificationInfo {
@@ -20,6 +26,7 @@ export interface BucketSummary {
   clientName: string | null;
   country: "BR" | "PY" | null;
   verification: VerificationInfo;
+  pause: PauseSummary | null;
 }
 
 export interface BucketListing {
@@ -83,4 +90,33 @@ export interface WsTestResult {
   ok: boolean;
   result?: string[];
   error?: string;
+}
+
+export interface LifecycleRule {
+  fileNamePrefix: string;
+  daysFromUploadingToHiding: number | null;
+  daysFromHidingToDeleting: number | null;
+}
+
+export interface PauseRecord {
+  pausedAt: string;
+  reason: string;
+  expectedReturn: string | null;
+  originalRules: LifecycleRule[];
+}
+
+export interface RuleImpact {
+  fileNamePrefix: string;
+  days: number;
+  totalFiles: number;
+  filesToHide: number;
+  newestUploadAt: string | null;
+}
+
+export interface LifecycleInfo {
+  bucketId: string;
+  bucketName: string;
+  rules: LifecycleRule[];
+  pause: PauseRecord | null;
+  resumeImpact: RuleImpact[] | null;
 }

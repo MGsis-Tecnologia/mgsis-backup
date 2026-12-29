@@ -7,7 +7,7 @@ import { FileListModal } from "./components/FileListModal.js";
 import { EmailTestModal } from "./components/EmailTestModal.js";
 import { WsConfigModal } from "./components/WsConfigModal.js";
 
-type Filter = "todos" | "emDia" | "emAtraso";
+type Filter = "todos" | "emDia" | "emAtraso" | "pausados";
 type CountryFilter = "todos" | "BR" | "PY";
 type View = "cards" | "lista";
 type SortKey = "ultimoBackup" | "nome" | "ruc" | "tamanho" | "arquivos";
@@ -17,6 +17,7 @@ const filterOptions: { key: Filter; label: string }[] = [
   { key: "todos", label: "Todos" },
   { key: "emDia", label: "Em dia" },
   { key: "emAtraso", label: "Em atraso" },
+  { key: "pausados", label: "Pausados" },
 ];
 
 const countryOptions: { key: CountryFilter; label: string }[] = [
@@ -47,7 +48,9 @@ function loadStoredView(): View {
 function matchesFilter(bucket: BucketSummary, filter: Filter): boolean {
   if (filter === "todos") return true;
   if (filter === "emDia") return bucket.status === "ok";
-  return bucket.status !== "ok"; // em atraso: warning, critical, empty e não fazendo backup
+  if (filter === "pausados") return bucket.status === "paused";
+  // em atraso: warning, critical, empty e não fazendo backup — pausado (férias etc.) não conta
+  return bucket.status !== "ok" && bucket.status !== "paused";
 }
 
 function matchesCountry(bucket: BucketSummary, filter: CountryFilter): boolean {
@@ -147,7 +150,8 @@ export default function App() {
     const inCountry = searchedBuckets.filter((b) => matchesCountry(b, countryFilter));
     const missing = inCountry.filter((b) => b.status === "missing").length;
     const emDia = inCountry.filter((b) => b.status === "ok").length;
-    return { missing, emDia, emAtraso: inCountry.length - emDia, total: inCountry.length };
+    const pausados = inCountry.filter((b) => b.status === "paused").length;
+    return { missing, emDia, pausados, emAtraso: inCountry.length - emDia - pausados, total: inCountry.length };
   }, [searchedBuckets, countryFilter]);
 
   const countryCounts = useMemo(() => {
@@ -243,6 +247,7 @@ export default function App() {
               {opt.label}
               {opt.key === "emDia" && ` (${counts.emDia})`}
               {opt.key === "emAtraso" && ` (${counts.emAtraso})`}
+              {opt.key === "pausados" && ` (${counts.pausados})`}
               {opt.key === "todos" && ` (${counts.total})`}
             </button>
           ))}
@@ -297,6 +302,7 @@ export default function App() {
           bucketId={selectedBucket.bucketId}
           bucketName={selectedBucket.bucketName}
           onClose={() => setSelectedBucket(null)}
+          onLifecycleChanged={() => load(true)}
         />
       )}
 

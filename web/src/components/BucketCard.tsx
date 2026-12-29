@@ -1,5 +1,12 @@
-import type { BucketSummary } from "../types.js";
-import { formatBytes, formatDate } from "../format.js";
+import type { BucketSummary, PauseSummary } from "../types.js";
+import { dayHasArrived, formatBytes, formatDate, formatDay } from "../format.js";
+
+export function pauseNote(pause: PauseSummary): string {
+  const reason = pause.reason || "Limpeza pausada";
+  if (!pause.expectedReturn) return `${reason} · sem data de retorno`;
+  const overdue = dayHasArrived(pause.expectedReturn) ? " (já chegou: retomar?)" : "";
+  return `${reason} · retorno ${formatDay(pause.expectedReturn)}${overdue}`;
+}
 import { VerificationBadge } from "./VerificationBadge.js";
 
 const statusLabel: Record<BucketSummary["status"], string> = {
@@ -8,6 +15,7 @@ const statusLabel: Record<BucketSummary["status"], string> = {
   critical: "Crítico",
   empty: "Sem backups",
   missing: "Atraso",
+  paused: "Pausado",
 };
 
 export function BucketCard({ bucket, onClick }: { bucket: BucketSummary; onClick: () => void }) {
@@ -27,6 +35,7 @@ export function BucketCard({ bucket, onClick }: { bucket: BucketSummary; onClick
         <span className={`status-badge status-${bucket.status}`}>{statusLabel[bucket.status]}</span>
       </div>
       {subtitle && <p className="bucket-subtitle">{subtitle}</p>}
+      {bucket.pause && <p className="bucket-pause-note">{pauseNote(bucket.pause)}</p>}
       <dl className="bucket-stats">
         <div>
           <dt>Último backup</dt>

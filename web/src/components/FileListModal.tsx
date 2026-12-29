@@ -3,6 +3,7 @@ import { fetchBucketFiles, fetchDownloadUrl } from "../api.js";
 import type { BucketFile } from "../types.js";
 import { formatBytes, formatDate } from "../format.js";
 import { RestoreModal } from "./RestoreModal.js";
+import { LifecycleModal } from "./LifecycleModal.js";
 
 interface Folder {
   /** Full B2 prefix, e.g. "backups/diario" — "" for files sitting at the bucket root */
@@ -46,11 +47,16 @@ export function FileListModal({
   bucketId,
   bucketName,
   onClose,
+  onLifecycleChanged,
 }: {
   bucketId: string;
   bucketName: string;
   onClose: () => void;
+  onLifecycleChanged: () => void;
 }) {
+  const [lifecycleOpen, setLifecycleOpen] = useState(false);
+  // Bumped after a lifecycle change: a pause can bring hidden files back.
+  const [reloadKey, setReloadKey] = useState(0);
   const [files, setFiles] = useState<BucketFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +70,7 @@ export function FileListModal({
     setLoading(true);
     setError(null);
     setOpenFolder(null);
-    fetchBucketFiles(bucketId)
+    fetchBucketFiles(bucketId, reloadKey > 0)
       .then((data) => {
         if (!cancelled) setFiles(data);
       })
@@ -77,7 +83,7 @@ export function FileListModal({
     return () => {
       cancelled = true;
     };
-  }, [bucketId]);
+  }, [bucketId, reloadKey]);
 
   const folders = useMemo(() => groupIntoFolders(files), [files]);
   const current = openFolder === null ? null : folders.find((f) => f.path === openFolder) ?? null;
@@ -120,9 +126,19 @@ export function FileListModal({
               bucketName
             )}
           </h2>
-          <button type="button" className="modal-close" onClick={onClose} aria-label="Fechar">
-            ×
-          </button>
+          <div className="modal-header-actions">
+            <button
+              type="button"
+              className="btn-restore-row"
+              onClick={() => setLifecycleOpen(true)}
+              title="Dias até o B2 apagar os backups, ou pausar a limpeza"
+            >
+              Limpeza automática
+            </button>
+            <button type="button" className="modal-close" onClick={onClose} aria-label="Fechar">
+              ×
+            </button>
+          </div>
         </div>
 
         {loading && <p>Carregando arquivos…</p>}
@@ -223,6 +239,18 @@ export function FileListModal({
           bucketName={bucketName}
           file={restoreFile}
           onClose={() => setRestoreFile(null)}
+        />
+      )}
+
+      {lifecycleOpen && (
+        <LifecycleModal
+          bucketId={bucketId}
+          bucketName={bucketName}
+          onClose={() => setLifecycleOpen(false)}
+          onChanged={() => {
+            setReloadKey((k) => k + 1);
+            onLifecycleChanged();
+          }}
         />
       )}
     </div>

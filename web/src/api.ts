@@ -2,9 +2,11 @@ import type {
   BucketFile,
   BucketListing,
   ConnectionTestResult,
+  LifecycleInfo,
   PgTargetInput,
   RestoreDefaults,
   RestoreJob,
+  RuleImpact,
   WsConfigInfo,
   WsTestResult,
 } from "./types.js";
@@ -121,4 +123,51 @@ export async function sendTestEmail(toEmail: string, subject: string, htmlConten
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Falha ao enviar email (${res.status})`);
   return data;
+}
+
+/** The change would wipe every file of a folder; resend with force after the operator confirms. */
+export class LifecycleWipeError extends Error {
+  constructor(
+    message: string,
+    public readonly impact: RuleImpact[],
+  ) {
+    super(message);
+  }
+}
+
+async function lifecycleRequest(path: string, method: string, body?: unknown): Promise<LifecycleInfo> {
+  const res = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 409 && data.code === "would_wipe") throw new LifecycleWipeError(data.error, data.impact);
+  if (!res.ok) throw new Error(data.error || `Falha na operação (${res.status})`);
+  return data.lifecycle;
+}
+
+const lifecyclePath = (bucketId: string) => `/api/buckets/${encodeURIComponent(bucketId)}/lifecycle`;
+
+export function fetchLifecycle(bucketId: string): Promise<LifecycleInfo> {
+  return lifecycleRequest(lifecyclePath(bucketId), "GET");
+}
+
+export function updateLifecycleDays(
+  bucketId: string,
+  days: Record<string, number | null>,
+  force = false,
+): Promise<LifecycleInfo> {
+  return lifecycleRequest(lifecyclePath(bucketId), "PUT", { days, force });
+}
+
+export function pauseLifecycle(
+  bucketId: string,
+  input: { reason: string; expectedReturn: string | null },
+): Promise<LifecycleInfo> {
+  return lifecycleRequest(`${lifecyclePath(bucketId)}/pause`, "POST", input);
+}
+
+export function resumeLifecycle(bucketId: string, force = false): Promise<LifecycleInfo> {
+  return lifecycleRequest(`${lifecyclePath(bucketId)}/resume`, "POST", { force });
 }

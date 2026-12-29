@@ -2,6 +2,7 @@ import type { BucketSummary } from "../types.js";
 import { formatBytes, formatDate } from "../format.js";
 import { VerificationBadge } from "./VerificationBadge.js";
 import { CountryFlag } from "./CountryFlag.js";
+import { pauseNote } from "./BucketCard.js";
 
 const statusLabel: Record<BucketSummary["status"], string> = {
   ok: "Em dia",
@@ -9,6 +10,7 @@ const statusLabel: Record<BucketSummary["status"], string> = {
   critical: "Crítico",
   empty: "Sem backups",
   missing: "Atraso",
+  paused: "Pausado",
 };
 
 export function BucketTable({
@@ -47,6 +49,7 @@ export function BucketTable({
               >
                 <td>
                   <span className={`status-badge status-${bucket.status}`}>{statusLabel[bucket.status]}</span>
+                  {bucket.pause && <div className="bucket-row-subtitle">{pauseNote(bucket.pause)}</div>}
                 </td>
                 <td>
                   <CountryFlag country={bucket.country} />
